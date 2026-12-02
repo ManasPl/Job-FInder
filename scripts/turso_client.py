@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS agent_leads (
   source        TEXT,
   link          TEXT,
   why           TEXT,
+  match_score   INTEGER DEFAULT 0,
   found_at      TEXT DEFAULT (datetime('now')),
   synced        INTEGER DEFAULT 0
 )
@@ -62,9 +63,9 @@ def write_leads(leads: list[dict]) -> None:
     for lead in leads:
         _execute([(
             """INSERT OR IGNORE INTO agent_leads
-               (id, company, role, location, source, link, why)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+               (id, company, role, location, source, link, why, match_score)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
             [lead["id"], lead["company"], lead["role"], lead["location"],
-             lead["source"], lead["link"], lead["why"]],
+             lead["source"], lead["link"], lead["why"], lead.get("match_score", 0)],
         )])
     print(f"Wrote {len(leads)} lead(s) to agent_leads (duplicates ignored by id).")

@@ -38,13 +38,20 @@ what actually makes each channel unsafe or infeasible to run unattended:
   bot-detection) — not something this repo should do. Hirist, Instahyre,
   and Shine are also now permanently disqualified by Manas's own
   decision (2026-12-02), independent of the automation question.
-- **No Claude/LLM scoring yet.** Manas doesn't have an Anthropic API key
-  set up yet. The matching here is pure keyword/regex, which is
-  noticeably dumber than the interactive Claude-assisted sourcing — it
-  will miss "badge says junior, JD body says 3+ years" traps and won't
-  write a nuanced `why`. Swap in a real scoring step once an API key
-  exists (see "Adding Claude scoring" below) — the filter functions in
-  `source_jobs.py` are written to be easy to replace, not clever.
+- **Claude scoring is wired in (`scripts/claude_score.py`), active once
+  `ANTHROPIC_API_KEY` is set as a secret.** A cheap title/location
+  pre-filter still runs first (free, cuts API volume); postings that
+  pass get their real JD text sent to Claude (Haiku — cheap, fast, this
+  is bulk pass/fail classification not deep reasoning) for the same
+  "badge says junior, JD body says 3+ years" judgment the interactive
+  skill applies. Without the key, it falls back to the pure
+  keyword/regex scoring (`score_and_filter_rules`), which is noticeably
+  dumber — set the key up when you're ready, see "Setup" below.
+  **Important: the API key is just text-in/text-out to the Claude
+  model — it has no browser and no access to anything you're logged
+  into. It does not change the fact that Hirist/Wellfound/Instahyre/
+  LinkedIn/Cutshort/Shine need your real session, which this repo still
+  does not and should not try to fake.**
 - **No Gmail reconciliation.** Needs OAuth (client id/secret + a
   refresh token) set up as secrets — real but out of scope for v1.
 - **No referral-network career-page checks beyond the public-ATS
@@ -61,10 +68,14 @@ what actually makes each channel unsafe or infeasible to run unattended:
 1. **Create a Turso database** (free tier is fine): https://turso.tech
    → `turso db create job-finder` → `turso db show job-finder --url`
    and `turso db tokens create job-finder` to get the two values below.
-2. **Add two GitHub repo secrets** (Settings → Secrets and variables →
+2. **Add GitHub repo secrets** (Settings → Secrets and variables →
    Actions):
    - `TURSO_DATABASE_URL`
    - `TURSO_AUTH_TOKEN`
+   - `ANTHROPIC_API_KEY` (optional — create at console.anthropic.com →
+     Settings → API Keys, after adding a payment method under Billing.
+     Set a monthly spend limit there too since this runs unattended.
+     Without this secret, scoring silently falls back to rules-only.)
 3. **Decide how your local machine reads the same data.** For now, run
    `sync_from_turso.py` locally whenever you want fresh agent leads
    pulled into `jobtracker.db` (it's idempotent — safe to run anytime).
@@ -84,11 +95,11 @@ Find the slug by testing
 `https://api.lever.co/v0/postings/<slug>?mode=json` (Lever) directly —
 a wrong guess just 404s, it's safe to try.
 
-## Adding Claude scoring (once an API key exists)
+## Tuning Claude scoring
 
-Replace the rules-based `score_and_filter()` in `source_jobs.py` with a
-call to the Anthropic Messages API per posting (model + API key as a
-`ANTHROPIC_API_KEY` secret), passing the JD text and
-`config/target_profile.json`, asking for a score + one-sentence `why` —
-same shape the interactive skill already produces. This is a real
-upgrade, not a rewrite; keep the public-ATS fetch layer as-is.
+`scripts/claude_score.py` holds the system prompt and model choice
+(`MODEL = "claude-haiku-5-5"`). If you want a stronger model for more
+nuanced calls, or want to adjust what counts as a match (pay floor,
+rejection-history list, AI-shipping-trap wording), edit the prompt there
+and/or `config/target_profile.json` — both are read fresh on every run,
+no code changes needed for profile tweaks.

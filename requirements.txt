@@ -1,1 +1,4 @@
 requests>=2.31
+# Claude scoring (scripts/claude_score.py) and Turso access both use plain
+# HTTP via `requests` directly rather than a third-party SDK, so no
+# additional packages are needed even once ANTHROPIC_API_KEY is set.

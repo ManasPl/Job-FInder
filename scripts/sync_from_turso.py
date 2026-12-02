@@ -20,9 +20,9 @@ from turso_client import _base_url, _execute  # noqa: reuse the same helpers
 
 
 def fetch_unsynced() -> list[dict]:
-    result = _execute([("SELECT id, company, role, location, source, link, why FROM agent_leads WHERE synced = 0", [])])
+    result = _execute([("SELECT id, company, role, location, source, link, why, match_score FROM agent_leads WHERE synced = 0", [])])
     rows = result["results"][0]["response"]["result"]["rows"]
-    cols = ["id", "company", "role", "location", "source", "link", "why"]
+    cols = ["id", "company", "role", "location", "source", "link", "why", "match_score"]
     return [dict(zip(cols, [c.get("value") for c in row])) for row in rows]
 
 
@@ -51,10 +51,10 @@ def main():
         if cur.fetchone():
             continue
         conn.execute(
-            """INSERT INTO leads (id, company, role, location, source, link, why, status)
-               VALUES (?, ?, ?, ?, ?, ?, ?, 'new')""",
+            """INSERT INTO leads (id, company, role, location, source, link, why, match_score, status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new')""",
             (lead["id"], lead["company"], lead["role"], lead["location"],
-             lead["source"], lead["link"], lead["why"]),
+             lead["source"], lead["link"], lead["why"], lead.get("match_score") or 0),
         )
         inserted += 1
     conn.commit()

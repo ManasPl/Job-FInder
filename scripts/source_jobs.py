@@ -112,7 +112,10 @@ def disclosed_pay_lpa(text: str) -> float | None:
     return min(vals) if vals else None
 
 
-def score_and_filter(company: str, job: dict) -> dict | None:
+def score_and_filter_rules(company: str, job: dict) -> dict | None:
+    """Pure regex/keyword scoring - the fallback when no Anthropic API key
+    is configured. Also used as the cheap pre-filter before an optional
+    Claude call (see score_and_filter)."""
     if not title_matches(job["title"]):
         return None
     if not location_ok(job["location"]):
@@ -147,9 +150,49 @@ def score_and_filter(company: str, job: dict) -> dict | None:
         "company": company,
         "role": job["title"],
         "location": job["location"],
-        "source": "AutoAgent (public ATS)",
+        "source": "AutoAgent (public ATS, rules-only)",
         "link": job["url"],
+        "match_score": 0,
         "why": "; ".join(why_parts),
+    }
+
+
+def score_and_filter(company: str, job: dict) -> dict | None:
+    """Cheap title/location pre-filter always runs first (free, cuts API
+    volume). If ANTHROPIC_API_KEY is set, the real decision comes from
+    Claude reading the actual JD; otherwise falls back to pure rules."""
+    if not title_matches(job["title"]):
+        return None
+    if not location_ok(job["location"]):
+        return None
+
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        return score_and_filter_rules(company, job)
+
+    from claude_score import claude_verify
+
+    plain = strip_html(job["description"])
+    verdict = claude_verify(company, job["title"], job["location"], plain)
+    if verdict is None or not verdict.get("match"):
+        return None
+
+    why = verdict.get("why", "")
+    flagged_rejection_history = company.lower() in PROFILE["rejection_history_companies"]
+    if flagged_rejection_history:
+        why += (
+            f" NOTE: {company} is on the rejection-history list — flagged, "
+            "not excluded. A human should check prior outcomes before applying."
+        )
+
+    return {
+        "id": job["job_id"],
+        "company": company,
+        "role": job["title"],
+        "location": job["location"],
+        "source": "AutoAgent (public ATS, Claude-verified)",
+        "link": job["url"],
+        "match_score": int(verdict.get("score", 0)),
+        "why": why,
     }
 
 
