@@ -16,10 +16,19 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install requests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      # Installs the Claude Code CLI itself (not the claude-code-action
+      # marketplace Action) so scripts/claude_code_headless.py can shell
+      # out to `claude -p`, authenticated via Manas's own Pro/Max
+      # subscription token below rather than a metered API key.
+      - run: npm install -g @anthropic-ai/claude-code
       - name: Run sourcing agent
         env:
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         working-directory: scripts
         run: python3 source_jobs.py

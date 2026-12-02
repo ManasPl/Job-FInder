@@ -38,20 +38,17 @@ what actually makes each channel unsafe or infeasible to run unattended:
   bot-detection) — not something this repo should do. Hirist, Instahyre,
   and Shine are also now permanently disqualified by Manas's own
   decision (2026-12-02), independent of the automation question.
-- **Claude scoring is wired in (`scripts/claude_score.py`), active once
-  `ANTHROPIC_API_KEY` is set as a secret.** A cheap title/location
-  pre-filter still runs first (free, cuts API volume); postings that
-  pass get their real JD text sent to Claude (Haiku — cheap, fast, this
-  is bulk pass/fail classification not deep reasoning) for the same
-  "badge says junior, JD body says 3+ years" judgment the interactive
-  skill applies. Without the key, it falls back to the pure
-  keyword/regex scoring (`score_and_filter_rules`), which is noticeably
-  dumber — set the key up when you're ready, see "Setup" below.
-  **Important: the API key is just text-in/text-out to the Claude
-  model — it has no browser and no access to anything you're logged
-  into. It does not change the fact that Hirist/Wellfound/Instahyre/
-  LinkedIn/Cutshort/Shine need your real session, which this repo still
-  does not and should not try to fake.**
+- **Claude scoring is wired in, with two interchangeable backends** (see
+  "Claude scoring backends" below) — postings that pass the cheap
+  title/location pre-filter get their real JD text judged by Claude for
+  the same "badge says junior, JD body says 3+ years" call the
+  interactive skill applies, instead of blind keyword/regex. Without
+  either backend configured, it falls back to pure rules
+  (`score_and_filter_rules`), which is noticeably dumber.
+  **Important: neither backend has a browser or any access to anything
+  you're logged into — this does not and cannot change the fact that
+  Hirist/Wellfound/Instahyre/LinkedIn/Cutshort/Shine need your real
+  session, which this repo still does not and should not try to fake.**
 - **No Gmail reconciliation.** Needs OAuth (client id/secret + a
   refresh token) set up as secrets — real but out of scope for v1.
 - **No referral-network career-page checks beyond the public-ATS
@@ -72,10 +69,21 @@ what actually makes each channel unsafe or infeasible to run unattended:
    Actions):
    - `TURSO_DATABASE_URL`
    - `TURSO_AUTH_TOKEN`
-   - `ANTHROPIC_API_KEY` (optional — create at console.anthropic.com →
-     Settings → API Keys, after adding a payment method under Billing.
-     Set a monthly spend limit there too since this runs unattended.
-     Without this secret, scoring silently falls back to rules-only.)
+   - `CLAUDE_CODE_OAUTH_TOKEN` (chosen backend — reuses your Claude Pro
+     subscription instead of separate billing. Run `claude setup-token`
+     locally, logged into your Pro account, and paste the resulting
+     token here. **Known tradeoffs, accepted knowingly:** this token
+     doesn't auto-refresh — when it expires, scoring silently falls back
+     to rules-only until you run `claude setup-token` again and update
+     this secret; and whether unattended scheduled CI use of a personal
+     subscription token is within Anthropic's intended usage is a
+     genuinely open question in their own community, not something
+     officially confirmed either way.)
+   - `ANTHROPIC_API_KEY` (optional fallback/alternative — create at
+     console.anthropic.com → Settings → API Keys, after adding a
+     payment method under Billing. Only used if
+     `CLAUDE_CODE_OAUTH_TOKEN` is absent — see "Claude scoring backends"
+     below for the priority order.)
 3. **Decide how your local machine reads the same data.** For now, run
    `sync_from_turso.py` locally whenever you want fresh agent leads
    pulled into `jobtracker.db` (it's idempotent — safe to run anytime).
@@ -95,11 +103,33 @@ Find the slug by testing
 `https://api.lever.co/v0/postings/<slug>?mode=json` (Lever) directly —
 a wrong guess just 404s, it's safe to try.
 
-## Tuning Claude scoring
+## Claude scoring backends
 
-`scripts/claude_score.py` holds the system prompt and model choice
-(`MODEL = "claude-haiku-5-5"`). If you want a stronger model for more
-nuanced calls, or want to adjust what counts as a match (pay floor,
-rejection-history list, AI-shipping-trap wording), edit the prompt there
-and/or `config/target_profile.json` — both are read fresh on every run,
-no code changes needed for profile tweaks.
+Two interchangeable ways to get LLM judgment instead of blind
+keyword/regex, tried in this priority order (`scripts/source_jobs.py`'s
+`main()`):
+
+1. **`CLAUDE_CODE_OAUTH_TOKEN`** (`scripts/claude_code_headless.py`) —
+   shells out to the headless Claude Code CLI (`claude -p`), installed
+   in the runner via `npm install -g @anthropic-ai/claude-code`
+   (see the workflow file), authenticated with Manas's own Claude Pro
+   subscription instead of metered API billing. All candidates from one
+   run are batched into a single `claude -p` call (one JD list in, one
+   JSON verdict map out) rather than one call per posting, to keep
+   subprocess overhead down.
+2. **`ANTHROPIC_API_KEY`** (`scripts/claude_score.py`) — direct HTTP
+   calls to the Anthropic Messages API, one per posting, model
+   `claude-haiku-5-5`. Falls back to this only if the OAuth token isn't
+   set.
+3. Neither set → pure rules (`score_and_filter_rules`), no LLM involved.
+
+If scoring quality seems to degrade or leads dry up with no obvious
+market reason, check whether `CLAUDE_CODE_OAUTH_TOKEN` has silently
+expired (see the known tradeoff noted in Setup above) before assuming
+the market itself went quiet.
+
+To tune what counts as a match (pay floor, rejection-history list,
+AI-shipping-trap wording, role priority), edit
+`config/target_profile.json` and/or the prompt text in whichever
+backend file you're using — both config and prompts are read fresh on
+every run, no redeploy needed beyond committing the change.

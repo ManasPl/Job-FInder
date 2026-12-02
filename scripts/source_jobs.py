@@ -157,47 +157,11 @@ def score_and_filter_rules(company: str, job: dict) -> dict | None:
     }
 
 
-def score_and_filter(company: str, job: dict) -> dict | None:
-    """Cheap title/location pre-filter always runs first (free, cuts API
-    volume). If ANTHROPIC_API_KEY is set, the real decision comes from
-    Claude reading the actual JD; otherwise falls back to pure rules."""
-    if not title_matches(job["title"]):
-        return None
-    if not location_ok(job["location"]):
-        return None
-
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        return score_and_filter_rules(company, job)
-
-    from claude_score import claude_verify
-
-    plain = strip_html(job["description"])
-    verdict = claude_verify(company, job["title"], job["location"], plain)
-    if verdict is None or not verdict.get("match"):
-        return None
-
-    why = verdict.get("why", "")
-    flagged_rejection_history = company.lower() in PROFILE["rejection_history_companies"]
-    if flagged_rejection_history:
-        why += (
-            f" NOTE: {company} is on the rejection-history list — flagged, "
-            "not excluded. A human should check prior outcomes before applying."
-        )
-
-    return {
-        "id": job["job_id"],
-        "company": company,
-        "role": job["title"],
-        "location": job["location"],
-        "source": "AutoAgent (public ATS, Claude-verified)",
-        "link": job["url"],
-        "match_score": int(verdict.get("score", 0)),
-        "why": why,
-    }
-
-
-def main() -> list[dict]:
-    results = []
+def fetch_all_candidates() -> list[tuple[str, dict]]:
+    """Fetch every company's postings and apply only the free
+    title/location pre-filter — returns (company, job) pairs still
+    needing a real experience/pay/floor decision."""
+    candidates = []
     for c in COMPANIES:
         if c["ats"] == "greenhouse":
             jobs = fetch_greenhouse(c["slug"])
@@ -206,9 +170,79 @@ def main() -> list[dict]:
         else:
             continue
         for job in jobs:
-            lead = score_and_filter(c["name"], job)
-            if lead:
-                results.append(lead)
+            if title_matches(job["title"]) and location_ok(job["location"]):
+                candidates.append((c["name"], job))
+    return candidates
+
+
+def build_lead(company: str, job: dict, score: int, why: str, source_tag: str) -> dict:
+    flagged_rejection_history = company.lower() in PROFILE["rejection_history_companies"]
+    if flagged_rejection_history:
+        why += (
+            f" NOTE: {company} is on the rejection-history list — flagged, "
+            "not excluded. A human should check prior outcomes before applying."
+        )
+    return {
+        "id": job["job_id"],
+        "company": company,
+        "role": job["title"],
+        "location": job["location"],
+        "source": f"AutoAgent (public ATS, {source_tag})",
+        "link": job["url"],
+        "match_score": score,
+        "why": why,
+    }
+
+
+def main() -> list[dict]:
+    candidates = fetch_all_candidates()
+
+    # Priority: subscription-authenticated headless Claude Code (batched,
+    # one call for everything) > per-call Claude API key > pure rules.
+    if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        from claude_code_headless import claude_verify_batch
+
+        payload = [
+            {
+                "id": job["job_id"],
+                "company": company,
+                "title": job["title"],
+                "location": job["location"],
+                "description": strip_html(job["description"]),
+            }
+            for company, job in candidates
+        ]
+        verdicts = claude_verify_batch(payload)
+
+        results = []
+        for company, job in candidates:
+            v = verdicts.get(job["job_id"])
+            if v and v.get("match"):
+                results.append(build_lead(
+                    company, job, int(v.get("score", 0)), v.get("why", ""),
+                    "Claude Code subscription-verified",
+                ))
+        return results
+
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        from claude_score import claude_verify
+
+        results = []
+        for company, job in candidates:
+            plain = strip_html(job["description"])
+            v = claude_verify(company, job["title"], job["location"], plain)
+            if v and v.get("match"):
+                results.append(build_lead(
+                    company, job, int(v.get("score", 0)), v.get("why", ""),
+                    "Claude-verified",
+                ))
+        return results
+
+    results = []
+    for company, job in candidates:
+        lead = score_and_filter_rules(company, job)
+        if lead:
+            results.append(lead)
     return results
 
 
