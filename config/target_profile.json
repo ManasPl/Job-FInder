@@ -1,0 +1,21 @@
+{
+  "role_keywords": [
+    "software engineer",
+    "backend developer",
+    "backend engineer",
+    "python developer"
+  ],
+  "exclude_title_keywords": [
+    "senior", "sr.", "sr ", "staff", "principal", "lead", "director",
+    "manager", "head of", "architect", "intern", "internship", "vp",
+    "vice president", "iii", "- iii", " iv", "- iv"
+  ],
+  "max_experience_floor_years": 2,
+  "location_allow": ["india", "remote"],
+  "min_disclosed_pay_inr_lpa": 8,
+  "rejection_history_companies": [
+    "barclays", "microsoft", "amazon", "openai", "docusign",
+    "sentinelone", "rubrik", "siemens", "citi", "mastercard", "meesho"
+  ],
+  "disqualified_sources": ["hirist", "instahyre", "shine"]
+}

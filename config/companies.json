@@ -1,0 +1,5 @@
+[
+  { "name": "Moloco", "ats": "greenhouse", "slug": "moloco" },
+  { "name": "CommerceIQ", "ats": "greenhouse", "slug": "commerceiq" },
+  { "name": "Matillion", "ats": "lever", "slug": "matillion" }
+]

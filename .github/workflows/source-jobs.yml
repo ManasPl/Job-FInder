@@ -1,0 +1,24 @@
+name: Source jobs (public ATS boards)
+
+on:
+  schedule:
+    # Every 6 hours. Adjust once you've seen a few runs and know the real
+    # hit rate — these boards don't update that often.
+    - cron: "0 */6 * * *"
+  workflow_dispatch: {}
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: Run sourcing agent
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+        working-directory: scripts
+        run: python3 source_jobs.py
